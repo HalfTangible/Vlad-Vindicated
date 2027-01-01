@@ -1,6 +1,4 @@
-[gd_scene load_steps=4 format=3]
-
-[ext_resource type="Script" path="res://scripts/Blacksmithy.gd" id="1_script"]
+[gd_scene load_steps=3 format=3]
 
 [sub_resource type="BoxMesh" id="BoxMesh_smithy"]
 size = Vector3(4, 2, 3.6)
@@ -9,8 +7,6 @@ size = Vector3(4, 2, 3.6)
 albedo_color = Color(0.48, 0.35, 0.25, 1)
 
 [node name="Blacksmithy" type="Node3D"]
-script = ExtResource("1_script")
-display_name = "Blacksmithy"
 
 [node name="Structure" type="MeshInstance3D" parent="."]
 position = Vector3(0, 1, 0)
