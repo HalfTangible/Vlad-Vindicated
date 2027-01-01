@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/Caravan.gd" id="1_script"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_body"]
+size = Vector3(0.9, 0.65, 0.7)
+
+[sub_resource type="StandardMaterial3D" id="Material_body"]
+albedo_color = Color(0.56, 0.32, 0.13, 1)
+roughness = 0.9
+
+[node name="Caravan" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="Body" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_body")
+material_override = SubResource("Material_body")

@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/settlements/Settlement.tscn" id="1_base"]
+
+[node name="Town" instance=ExtResource("1_base")]
+display_name = "Town"
+settlement_type = "Town"
+building_limit = 2
+population = 55

@@ -1,17 +1,20 @@
 # Vlad Vindicated
 
-A small, runnable Godot 4 prototype for managing Vlad Dracul's Wallachian village and its crossing with an Ottoman-controlled town. Open `project.godot` in Godot 4 or run the project directly.
+A small Godot 4 settlement-management prototype. Open `project.godot` in Godot 4.7 or later and run the main scene.
 
-## Prototype
+## Settlements
 
-The map is a top-down 3D scene with simple block settlements, a river, and a bridge. The Wallachian village starts with 120 Christians and 20 Turks; the Ottoman town starts with 110 Turks and 15 Christians. The Ottoman settlement is NPC-controlled. The interface shows both populations and lets the player manage only the Wallachian smith and recruitment.
+The map has two Christian villages and one larger Christian town. The Mountain Village has a mine, the River Village has a barracks beside a river, and the Ironworks Town has two building slots occupied by a smelter and blacksmithy. Each settlement owns its own population, workforce, inventory, militia, and soldiers. Buildings are independent child objects with their own recipes and production timers.
 
-- A smithing job reserves the chosen number of Christian villagers until it completes; the workers then return to the available population and are not consumed. A kit uses 1 iron and takes 8 seconds, with at least 2 workers.
-- The Wallachian village starts with 4 iron. Deliver iron to the local blacksmith for manual production. Kit automation pulls iron from the village stores and keeps forging whenever the selected workers and iron are available.
-- Set the minimum Wallachian garrison size in the horizontal control and choose its culture. Recruitment automatically fills the minimum, counting completed and in-training units so the minimum orders do not overshoot. Use **Queue Additional Unit** to enqueue extra recruits beyond the minimum; each click captures the currently selected culture. Both queues wait for available population and a finished kit, then train sequentially.
-- Starting training spends 5 people and reserves 1 kit; training takes 10 seconds, and the unit joins the tracked roster only when training completes. Each completed unit has its own **Deploy** button; deployed soldiers appear as red capsules in spaced positions outside the Wallachian Village.
-- Left-click **Forge 1 kit** to start one manual job; right-click that button to toggle automatic kit production. Kit production and recruitment run independently, so each kit is consumed exactly once when training starts.
+Settlements, building types, caravans, militia, and soldiers are reusable Godot scenes. Main assembles instances of `scenes/settlements/Village.tscn` and `Town.tscn`; buildings are instances of their own scenes under each settlement. Each settlement has its own caravan deployment controls and inventory of available empty caravans. Deploying creates a `scenes/units/Caravan.tscn` unit when needed, or reuses an empty caravan already at that settlement. The caravan carries its own cargo and travel state. Militia and trained soldiers are likewise instantiated from unit scenes. Instances keep independent state.
 
-## Run
+## Supply chain and controls
 
-Open `project.godot` with Godot 4.7 or later, then press **F6/F5** (or run the project from the editor).
+- In the Mountain Village, use **Assign 1 miner** to convert one available villager into a miner, or **Return 1 miner to population** to reverse it. Every active miner produces one iron ore every four seconds.
+- In a settlement's **Caravans** controls, choose a destination, cargo item, and amount, then press **Deploy Caravan**. The shipment is manual; there are no persistent routes or automatic dispatch.
+- Deploying deducts cargo immediately and sends a loaded caravan one-way to the destination. On arrival, it transfers its cargo into that settlement's inventory and becomes an empty, available caravan there. A later shipment from that settlement reuses the same unit; in-transit caravans cannot be dispatched again.
+- For the supply chain demonstration, send five iron ore from the Mountain Village to the Ironworks Town. The town smelts five ore into one ingot, then the blacksmithy forges one ingot into one iron kit. Send iron kits from town to the River Village to supply soldier training.
+- Every settlement can raise one militia by spending five population. At the River Village barracks, train one militia into a soldier by committing one delivered iron kit. Soldier training takes six seconds.
+- Raise militia and operate buildings through the right-side settlement controls. Resource stores, populations, workforces, building jobs, and caravan journeys are displayed there.
+
+Production assumptions for this prototype: smelting takes five seconds per batch; blacksmithing takes six seconds per kit; caravan travel takes six seconds one-way. There are no merchants, guards, combat, or soldier movement yet.
