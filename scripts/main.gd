@@ -26,7 +26,6 @@ var settlements: Dictionary = {}
 var settlement_labels: Dictionary = {}
 var caravan_controls: Dictionary = {}
 var construction_controls: Dictionary = {}
-var production_controls: Dictionary = {}
 var in_transit_label: Label
 var status_label: Label
 
@@ -172,14 +171,14 @@ func _create_interface() -> void:
 	in_transit_label = _add_text(content, "No caravans are in transit.", 12)
 	_add_separator(content)
 	_add_text(content, "PRODUCTION TIMES", 15)
-	_add_text(content, "Mine: 1 ore per miner / 4 sec • Smelt: 5 ore → 1 ingot / 5 sec • Forge: 1 ingot → 1 kit / 6 sec", 12)
-	_add_text(content, "Caravans take 6 sec per trip • Soldier training: 6 sec", 12)
-	status_label = _add_text(content, "Build a workforce to get the supply chain moving.", 13)
+	_add_text(content, "Mine: 1 ore per assigned miner / 4 sec • Smelt: 5 ore → 1 ingot / 5 sec at minimum staff • Forge: 1 ingot → 1 kit / 6 sec at minimum staff", 12)
+	_add_text(content, "Extra workers speed recipe buildings and barracks. Caravans take 6 sec and 1 trader • Soldier training: 6 sec at minimum staff", 12)
+	status_label = _add_text(content, "Construct buildings, then assign workers to each one.", 13)
 
 
 func _add_caravan_controls(parent: VBoxContainer, source: Settlement) -> void:
 	_add_text(parent, "CARAVANS • " + source.display_name.to_upper(), 14)
-	_add_text(parent, "Choose cargo, amount and destination. Deploy sends one way; empty caravans can be reused here.", 11)
+	_add_text(parent, "Choose cargo, amount and destination. Deploy needs 1 free resident as a trader; that trader joins the destination on arrival. Empty caravans can be reused here.", 11)
 	var available_label := _add_text(parent, "Available: none", 12)
 	var form := GridContainer.new()
 	form.columns = 2
@@ -235,10 +234,14 @@ func _deploy_caravan(source: Settlement) -> void:
 	var caravan := source.deploy_caravan(destination, item_id, quantity, self, 6.0)
 	var result: Label = controls["result"]
 	if caravan == null:
-		result.text = "Not enough %s to deploy %d." % [_item_label(item_id).to_lower(), quantity]
-		status_label.text = "%s lacks the selected cargo batch." % source.display_name
+		if source.available_population() < Settlement.CARAVAN_TRADERS_REQUIRED:
+			result.text = "Need %d available resident to send as a trader." % Settlement.CARAVAN_TRADERS_REQUIRED
+			status_label.text = "%s has no free population for a caravan trader." % source.display_name
+		else:
+			result.text = "Not enough %s to deploy %d." % [_item_label(item_id).to_lower(), quantity]
+			status_label.text = "%s lacks the selected cargo batch." % source.display_name
 	else:
-		result.text = "%s deployed to %s with %d %s." % [
+		result.text = "%s deployed to %s with %d %s and 1 trader." % [
 			caravan.name,
 			destination.display_name,
 			quantity,
@@ -275,31 +278,6 @@ func _add_settlement_controls(parent: VBoxContainer, key: String) -> void:
 	settlement_labels[key] = state_label
 	_add_button(parent, "Raise militia (5 population)", _raise_militia.bind(settlement))
 	_add_building_slots(parent, settlement)
-	if settlement.location_features.has(&"iron_veins"):
-		var mine_label := _add_text(parent, "Mine: not built", 12)
-		var assign_button := Button.new()
-		assign_button.text = "Assign 1 miner"
-		assign_button.pressed.connect(_assign_miner.bind(settlement))
-		parent.add_child(assign_button)
-		var return_button := Button.new()
-		return_button.text = "Return 1 miner to population"
-		return_button.pressed.connect(_return_miner.bind(settlement))
-		parent.add_child(return_button)
-		production_controls[key] = {
-			"assign_miner": assign_button,
-			"return_miner": return_button,
-			"mine_label": mine_label,
-		}
-	var training_label := _add_text(parent, "Barracks: not built • soldiers: %d" % settlement.soldiers, 12)
-	var train_button := Button.new()
-	train_button.text = "Train 1 soldier (1 militia + 1 kit)"
-	train_button.pressed.connect(_train_soldier.bind(settlement))
-	parent.add_child(train_button)
-	production_controls[key] = production_controls.get(key, {})
-	var controls: Dictionary = production_controls[key]
-	controls["training_label"] = training_label
-	controls["train_soldier"] = train_button
-	production_controls[key] = controls
 	_add_caravan_controls(parent, settlement)
 
 
@@ -328,11 +306,41 @@ func _add_building_slots(parent: VBoxContainer, settlement: Settlement) -> void:
 			_start_building_construction.bind(settlement, slot_index, options, building_types)
 		)
 		controls_row.add_child(construct_button)
+		var cancel_button := Button.new()
+		cancel_button.text = "Cancel construction"
+		cancel_button.pressed.connect(_cancel_building_construction.bind(settlement, slot_index))
+		row.add_child(cancel_button)
+		var worker_row := HBoxContainer.new()
+		worker_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(worker_row)
+		var assign_button := Button.new()
+		assign_button.text = "Assign worker"
+		assign_button.pressed.connect(_assign_building_worker.bind(settlement, slot_index))
+		worker_row.add_child(assign_button)
+		var remove_button := Button.new()
+		remove_button.text = "Remove worker"
+		remove_button.pressed.connect(_remove_building_worker.bind(settlement, slot_index))
+		worker_row.add_child(remove_button)
+		var demolish_button := Button.new()
+		demolish_button.text = "Demolish"
+		demolish_button.pressed.connect(_demolish_building.bind(settlement, slot_index))
+		worker_row.add_child(demolish_button)
+		var train_button := Button.new()
+		train_button.text = "Train 1 soldier (1 militia + 1 kit)"
+		train_button.pressed.connect(_train_soldier.bind(settlement, slot_index))
+		row.add_child(train_button)
 		slot_controls.append({
 			"label": slot_label,
 			"options": options,
 			"types": building_types,
 			"button": construct_button,
+			"construct_row": controls_row,
+			"cancel": cancel_button,
+			"worker_row": worker_row,
+			"assign": assign_button,
+			"remove": remove_button,
+			"demolish": demolish_button,
+			"train": train_button,
 		})
 	construction_controls[settlement.display_name] = slot_controls
 
@@ -360,6 +368,59 @@ func _start_building_construction(
 		status_label.text = "Construction needs an empty slot and %d available workers." % settlement.construction_workers_required
 
 
+func _cancel_building_construction(settlement: Settlement, slot_index: int) -> void:
+	if settlement.cancel_building_construction(slot_index):
+		status_label.text = "%s canceled construction in slot %d; builders returned to the free population." % [
+			settlement.display_name,
+			slot_index + 1,
+		]
+	else:
+		status_label.text = "%s has no construction to cancel in slot %d." % [
+			settlement.display_name,
+			slot_index + 1,
+		]
+
+
+func _assign_building_worker(settlement: Settlement, slot_index: int) -> void:
+	var building := settlement.slot_building(slot_index)
+	if building == null:
+		status_label.text = "Construct a building in that slot before assigning workers."
+	elif settlement.assign_worker_to_slot(slot_index):
+		status_label.text = "One resident joined %s at %s." % [building.display_name, settlement.display_name]
+	elif building.assigned_workers >= building.max_workers:
+		status_label.text = "%s is already at its worker capacity." % building.display_name
+	else:
+		status_label.text = "%s has no available population to assign." % settlement.display_name
+
+
+func _remove_building_worker(settlement: Settlement, slot_index: int) -> void:
+	var building := settlement.slot_building(slot_index)
+	if building == null:
+		status_label.text = "There is no building in that slot to remove workers from."
+	elif settlement.remove_worker_from_slot(slot_index):
+		status_label.text = "One worker left %s and returned to %s's free population." % [
+			building.display_name,
+			settlement.display_name,
+		]
+	else:
+		status_label.text = "%s has no assigned workers to remove." % building.display_name
+
+
+func _demolish_building(settlement: Settlement, slot_index: int) -> void:
+	var building := settlement.slot_building(slot_index)
+	var building_name := building.display_name if building != null else "building"
+	if settlement.demolish_building(slot_index):
+		status_label.text = "%s demolished %s; workers returned and unfinished work was refunded." % [
+			settlement.display_name,
+			building_name,
+		]
+	else:
+		status_label.text = "%s has no completed building to demolish in slot %d." % [
+			settlement.display_name,
+			slot_index + 1,
+		]
+
+
 func _raise_militia(settlement: Settlement) -> void:
 	if settlement.raise_militia():
 		status_label.text = "%s raised one militia (5 population)." % settlement.display_name
@@ -367,32 +428,19 @@ func _raise_militia(settlement: Settlement) -> void:
 		status_label.text = "%s needs 5 available population to raise militia." % settlement.display_name
 
 
-func _assign_miner(settlement: Settlement) -> void:
-	if settlement.find_building(&"iron_mine") == null:
-		status_label.text = "Build an Iron Mine before assigning miners."
-	elif settlement.recruit_miner():
-		status_label.text = "One villager joined the mine crew."
-	else:
-		status_label.text = "%s has no available population to assign." % settlement.display_name
-
-
-func _return_miner(settlement: Settlement) -> void:
-	if settlement.find_building(&"iron_mine") == null:
-		status_label.text = "There is no Iron Mine to return miners from."
-	elif settlement.return_miner():
-		status_label.text = "One miner returned to %s's population." % settlement.display_name
-	else:
-		status_label.text = "There are no miners at %s." % settlement.display_name
-
-
-func _train_soldier(settlement: Settlement) -> void:
-	var barracks := settlement.find_building(&"barracks") as Barracks
+func _train_soldier(settlement: Settlement, slot_index: int) -> void:
+	var barracks := settlement.slot_building(slot_index) as Barracks
 	if barracks == null:
-		status_label.text = "Build a Barracks before training soldiers."
+		status_label.text = "That slot has no Barracks to train soldiers."
 	elif barracks.start_soldier_training():
-		status_label.text = "Militia began soldier training; one iron kit is committed."
+		status_label.text = "Militia began soldier training at %s; one iron kit is committed." % settlement.display_name
+	elif not barracks.can_operate():
+		status_label.text = "%s needs at least %d assigned workers before training." % [
+			barracks.display_name,
+			barracks.required_workers(),
+		]
 	else:
-		status_label.text = "Soldier training needs available militia, one iron kit, and an idle barracks."
+		status_label.text = "Soldier training needs available militia, one iron kit, and an idle staffed barracks."
 
 
 func _refresh_interface() -> void:
@@ -407,39 +455,47 @@ func _refresh_interface() -> void:
 			var slot_label: Label = slot_control["label"]
 			var options: OptionButton = slot_control["options"]
 			var construct_button: Button = slot_control["button"]
+			var construct_row: Control = slot_control["construct_row"]
+			var cancel_button: Button = slot_control["cancel"]
+			var worker_row: Control = slot_control["worker_row"]
+			var assign_button: Button = slot_control["assign"]
+			var remove_button: Button = slot_control["remove"]
+			var demolish_button: Button = slot_control["demolish"]
+			var train_button: Button = slot_control["train"]
 			var slot: Dictionary = settlement.building_slots[slot_index]
-			var is_empty: bool = slot["building"] == null and slot["project"] == null
+			var building := slot["building"] as Building
+			var is_empty: bool = building == null and slot["project"] == null
+			var is_constructing: bool = slot["project"] != null
 			slot_label.text = "Slot %d: %s" % [
 				slot_index + 1,
 				settlement.construction_status(slot_index),
 			]
+			construct_row.visible = is_empty
+			cancel_button.visible = is_constructing
+			worker_row.visible = building != null
 			options.disabled = not is_empty
 			construct_button.disabled = (
 				not is_empty
 				or settlement.available_population() < settlement.construction_workers_required
 				or options.item_count == 0
 			)
-		var controls: Dictionary = production_controls.get(key, {})
-		if controls.has("mine_label"):
-			var mine_label: Label = controls["mine_label"]
-			var mine := settlement.find_building(&"iron_mine") as IronMine
-			mine_label.text = "Mine: %d miners" % settlement.miners if mine != null else "Mine: not built"
-			(controls["assign_miner"] as Button).disabled = (
-				mine == null or settlement.available_population() <= 0
-			)
-			(controls["return_miner"] as Button).disabled = mine == null or settlement.miners <= 0
-		var barracks := settlement.find_building(&"barracks") as Barracks
-		var training_label: Label = controls["training_label"]
-		var train_button: Button = controls["train_soldier"]
-		if barracks == null:
-			training_label.text = "Barracks: not built • soldiers: %d" % settlement.soldiers
-			train_button.disabled = true
-		elif barracks.training_time_left > 0.0:
-			training_label.text = "Soldier training: %.1f sec remaining" % barracks.training_time_left
-			train_button.disabled = true
-		else:
-			training_label.text = "Soldier training idle • militia: %d" % settlement.militia
-			train_button.disabled = settlement.militia < 1 or not settlement.has_items({&"iron_kit": 1})
+			cancel_button.disabled = not is_constructing
+			if building != null:
+				assign_button.disabled = (
+					building.assigned_workers >= building.max_workers
+					or settlement.available_population() <= 0
+				)
+				remove_button.disabled = building.assigned_workers <= 0
+				demolish_button.disabled = false
+			var barracks := building as Barracks
+			train_button.visible = barracks != null
+			if barracks != null:
+				train_button.disabled = (
+					not barracks.can_operate()
+					or barracks.training_time_left > 0.0
+					or settlement.militia < 1
+					or not settlement.has_items({&"iron_kit": 1})
+				)
 	for key in caravan_controls:
 		var controls: Dictionary = caravan_controls[key]
 		var settlement: Settlement = settlements[key]
@@ -449,6 +505,9 @@ func _refresh_interface() -> void:
 		var available: Label = controls["available"]
 		available.text = "Available: " + (
 			"none" if caravan_statuses.is_empty() else ", ".join(caravan_statuses)
+		)
+		(controls["deploy"] as Button).disabled = (
+			settlement.available_population() < Settlement.CARAVAN_TRADERS_REQUIRED
 		)
 	var transit_statuses: PackedStringArray = []
 	for node in get_tree().get_nodes_in_group("caravan_units"):
@@ -463,11 +522,12 @@ func _refresh_interface() -> void:
 
 
 func _settlement_summary(settlement: Settlement) -> String:
-	return "Population %d (%d available, %d building) • Miners %d • Militia %d • Soldiers %d\nOre %d • Ingots %d • Kits %d" % [
+	return "Population %d (%d available, %d building, %d working, %d away) • Militia %d • Soldiers %d\nOre %d • Ingots %d • Kits %d" % [
 		settlement.population,
 		settlement.available_population(),
 		settlement.reserved_construction_workers,
-		settlement.miners,
+		settlement.assigned_building_workers(),
+		settlement.traders_away + settlement.guards_away,
 		settlement.militia,
 		settlement.soldiers,
 		int(settlement.inventory[&"iron_ore"]),

@@ -3,6 +3,8 @@ class_name Settlement
 
 const CARAVAN_SCENE: PackedScene = preload("res://scenes/units/Caravan.tscn")
 const MILITIA_SCENE: PackedScene = preload("res://scenes/units/Militia.tscn")
+const CARAVAN_TRADERS_REQUIRED := 1
+const CARAVAN_GUARDS_REQUIRED := 0
 
 signal state_changed
 
@@ -27,7 +29,6 @@ var inventory: Dictionary = {
 	&"iron_ingot": 0,
 	&"iron_kit": 0,
 }
-var miners: int = 0
 var militia: int = 0
 var soldiers: int = 0
 var buildings: Array[Building] = []
@@ -36,6 +37,8 @@ var available_caravans: Array[Caravan] = []
 var militia_units: Array[Militia] = []
 var soldier_units: Array[Soldier] = []
 var reserved_construction_workers := 0
+var traders_away := 0
+var guards_away := 0
 
 var building_limit: int:
 	get:
@@ -129,22 +132,59 @@ func begin_building_construction(
 	return true
 
 
-func find_building(building_type: StringName) -> Building:
-	for building in buildings:
-		match building_type:
-			&"iron_mine":
-				if building is IronMine:
-					return building
-			&"smelter":
-				if building is Smelter:
-					return building
-			&"blacksmithy":
-				if building is Blacksmithy:
-					return building
-			&"barracks":
-				if building is Barracks:
-					return building
-	return null
+func cancel_building_construction(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= building_slots.size():
+		return false
+	var slot: Dictionary = building_slots[slot_index]
+	var project: ConstructionJob = slot["project"]
+	if project == null:
+		return false
+	_release_construction_workers(slot, project)
+	return true
+
+
+func demolish_building(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= building_slots.size():
+		return false
+	var slot: Dictionary = building_slots[slot_index]
+	var building := slot["building"] as Building
+	if building == null:
+		return false
+	building.abort_work()
+	building.assigned_workers = 0
+	buildings.erase(building)
+	slot["building"] = null
+	building.queue_free()
+	state_changed.emit()
+	return true
+
+
+func assign_worker_to_slot(slot_index: int) -> bool:
+	var building := slot_building(slot_index)
+	if building == null:
+		return false
+	if building.assigned_workers >= building.max_workers:
+		return false
+	if available_population() <= 0:
+		return false
+	building.assigned_workers += 1
+	state_changed.emit()
+	return true
+
+
+func remove_worker_from_slot(slot_index: int) -> bool:
+	var building := slot_building(slot_index)
+	if building == null or building.assigned_workers <= 0:
+		return false
+	building.assigned_workers -= 1
+	state_changed.emit()
+	return true
+
+
+func slot_building(slot_index: int) -> Building:
+	if slot_index < 0 or slot_index >= building_slots.size():
+		return null
+	return building_slots[slot_index]["building"] as Building
 
 
 func construction_status(slot_index: int) -> String:
@@ -153,7 +193,7 @@ func construction_status(slot_index: int) -> String:
 	var slot: Dictionary = building_slots[slot_index]
 	var building := slot["building"] as Building
 	if building != null:
-		return building.display_name
+		return building.work_status()
 	var project: ConstructionJob = slot["project"]
 	if project != null:
 		return "Building %s • %d workers • %.1fs" % [
@@ -175,6 +215,9 @@ func deploy_caravan(
 		return null
 	if not has_items({item_id: quantity}):
 		return null
+	var crew_needed := CARAVAN_TRADERS_REQUIRED + CARAVAN_GUARDS_REQUIRED
+	if available_population() < crew_needed:
+		return null
 
 	var caravan: Caravan
 	var is_new := available_caravans.is_empty()
@@ -193,12 +236,25 @@ func deploy_caravan(
 			available_caravans.append(caravan)
 		return null
 
+	traders_away += CARAVAN_TRADERS_REQUIRED
+	guards_away += CARAVAN_GUARDS_REQUIRED
+
 	if caravan.get_parent() == null:
 		world_parent.add_child(caravan)
 	elif caravan.get_parent() != world_parent:
 		caravan.reparent(world_parent, true)
-	if not caravan.begin_trip(self, destination, item_id, quantity, travel_seconds):
+	if not caravan.begin_trip(
+		self,
+		destination,
+		item_id,
+		quantity,
+		travel_seconds,
+		CARAVAN_TRADERS_REQUIRED,
+		CARAVAN_GUARDS_REQUIRED
+	):
 		add_item(item_id, quantity)
+		traders_away = maxi(0, traders_away - CARAVAN_TRADERS_REQUIRED)
+		guards_away = maxi(0, guards_away - CARAVAN_GUARDS_REQUIRED)
 		if is_new:
 			caravan.queue_free()
 		else:
@@ -206,6 +262,18 @@ func deploy_caravan(
 		return null
 	state_changed.emit()
 	return caravan
+
+
+func complete_outbound_crew(trader_count: int, guard_count: int = 0) -> void:
+	traders_away = maxi(0, traders_away - trader_count)
+	guards_away = maxi(0, guards_away - guard_count)
+	population = maxi(0, population - trader_count - guard_count)
+	state_changed.emit()
+
+
+func receive_immigrant_crew(trader_count: int, guard_count: int = 0) -> void:
+	population += trader_count + guard_count
+	state_changed.emit()
 
 
 func receive_caravan(caravan: Caravan) -> void:
@@ -227,8 +295,22 @@ func receive_caravan(caravan: Caravan) -> void:
 	state_changed.emit()
 
 
+func assigned_building_workers() -> int:
+	var total := 0
+	for building in buildings:
+		total += building.assigned_workers
+	return total
+
+
 func available_population() -> int:
-	return maxi(0, population - reserved_construction_workers)
+	return maxi(
+		0,
+		population
+			- reserved_construction_workers
+			- assigned_building_workers()
+			- traders_away
+			- guards_away
+	)
 
 
 func add_item(item_id: StringName, quantity: int) -> void:
@@ -278,24 +360,6 @@ func return_militia(count: int = 1) -> bool:
 		var unit: Militia = militia_units.pop_back()
 		if unit != null:
 			unit.queue_free()
-	state_changed.emit()
-	return true
-
-
-func return_miner() -> bool:
-	if miners <= 0:
-		return false
-	miners -= 1
-	population += 1
-	state_changed.emit()
-	return true
-
-
-func recruit_miner() -> bool:
-	if available_population() <= 0:
-		return false
-	population -= 1
-	miners += 1
 	state_changed.emit()
 	return true
 

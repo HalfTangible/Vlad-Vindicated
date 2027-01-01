@@ -3,6 +3,9 @@ class_name Smelter
 
 
 func _init() -> void:
+	display_name = "Smelter"
+	workers_required = 1
+	max_workers = 4
 	var recipe := ProductionRecipe.new()
 	recipe.inputs = {&"iron_ore": 5}
 	recipe.outputs = {&"iron_ingot": 1}
