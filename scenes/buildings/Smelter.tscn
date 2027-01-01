@@ -13,12 +13,12 @@ script = ExtResource("1_script")
 display_name = "Smelter"
 
 [node name="Structure" type="MeshInstance3D" parent="."]
-position = Vector3(-4, 1, 2.5)
+position = Vector3(0, 1, 0)
 mesh = SubResource("BoxMesh_smelter")
 material_override = SubResource("Material_smelter")
 
 [node name="Chimney" type="MeshInstance3D" parent="."]
-position = Vector3(-4, 3, 2.5)
+position = Vector3(0, 3, 0)
 mesh = SubResource("BoxMesh_smelter")
 scale = Vector3(0.225, 1, 0.25)
 material_override = SubResource("Material_smelter")

@@ -13,6 +13,6 @@ script = ExtResource("1_script")
 display_name = "Iron Mine"
 
 [node name="Structure" type="MeshInstance3D" parent="."]
-position = Vector3(4, 0.85, 2.5)
+position = Vector3(0, 0.85, 0)
 mesh = SubResource("BoxMesh_mine")
 material_override = SubResource("Material_mine")

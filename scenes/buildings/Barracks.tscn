@@ -13,6 +13,6 @@ script = ExtResource("1_script")
 display_name = "Barracks"
 
 [node name="Structure" type="MeshInstance3D" parent="."]
-position = Vector3(4, 0.95, -2.5)
+position = Vector3(0, 0.95, 0)
 mesh = SubResource("BoxMesh_barracks")
 material_override = SubResource("Material_barracks")

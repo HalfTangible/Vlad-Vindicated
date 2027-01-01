@@ -4,21 +4,30 @@ const MAP_SIZE := Vector3(64.0, 0.6, 48.0)
 const CARGO_ITEMS: Array[StringName] = [&"iron_ore", &"iron_ingot", &"iron_kit"]
 const VILLAGE_SCENE: PackedScene = preload("res://scenes/settlements/Village.tscn")
 const TOWN_SCENE: PackedScene = preload("res://scenes/settlements/Town.tscn")
+const CITY_SCENE: PackedScene = preload("res://scenes/settlements/City.tscn")
 const IRON_MINE_SCENE: PackedScene = preload("res://scenes/buildings/IronMine.tscn")
 const BARRACKS_SCENE: PackedScene = preload("res://scenes/buildings/Barracks.tscn")
 const SMELTER_SCENE: PackedScene = preload("res://scenes/buildings/Smelter.tscn")
 const BLACKSMITHY_SCENE: PackedScene = preload("res://scenes/buildings/Blacksmithy.tscn")
-
+const BUILDING_SCENES: Dictionary = {
+	&"iron_mine": IRON_MINE_SCENE,
+	&"smelter": SMELTER_SCENE,
+	&"blacksmithy": BLACKSMITHY_SCENE,
+	&"barracks": BARRACKS_SCENE,
+}
+const BUILDING_LABELS: Dictionary = {
+	&"iron_mine": "Iron Mine",
+	&"smelter": "Smelter",
+	&"blacksmithy": "Blacksmithy",
+	&"barracks": "Barracks",
+}
 var settlements: Dictionary = {}
-var mine: IronMine
-var smelter: Smelter
-var blacksmithy: Blacksmithy
-var barracks: Barracks
 
 var settlement_labels: Dictionary = {}
 var caravan_controls: Dictionary = {}
+var construction_controls: Dictionary = {}
+var production_controls: Dictionary = {}
 var in_transit_label: Label
-var soldier_training_label: Label
 var status_label: Label
 
 
@@ -81,37 +90,38 @@ func _create_map() -> void:
 
 
 func _create_settlements() -> void:
-	var mountain_village := _make_settlement("Mountain Village", "Village", 1, 35, Vector3(-15.0, 0.0, -7.0))
-	var river_village := _make_settlement("River Village", "Village", 1, 35, Vector3(-14.0, 0.0, 10.0))
-	var town := _make_settlement("Ironworks Town", "Town", 2, 55, Vector3(16.0, 0.0, -1.0))
-
-	mine = IRON_MINE_SCENE.instantiate() as IronMine
-	mountain_village.add_building(mine)
-
-	barracks = BARRACKS_SCENE.instantiate() as Barracks
-	river_village.add_building(barracks)
-
-	smelter = SMELTER_SCENE.instantiate() as Smelter
-	town.add_building(smelter)
-
-	blacksmithy = BLACKSMITHY_SCENE.instantiate() as Blacksmithy
-	town.add_building(blacksmithy)
+	_make_settlement(
+		"Mountain Village",
+		"Village",
+		35,
+		Vector3(-15.0, 0.0, -7.0),
+		[&"iron_veins"]
+	)
+	_make_settlement("River Village", "Village", 35, Vector3(-14.0, 0.0, 10.0))
+	_make_settlement("Ironworks Town", "Town", 55, Vector3(16.0, 0.0, -1.0))
 
 
 func _make_settlement(
 	settlement_name: String,
 	kind: String,
-	building_capacity: int,
 	starting_population: int,
-	settlement_position: Vector3
+	settlement_position: Vector3,
+	features: Array[StringName] = []
 ) -> Settlement:
-	var packed_scene := TOWN_SCENE if kind == "Town" else VILLAGE_SCENE
+	var packed_scene: PackedScene
+	match kind:
+		"Town":
+			packed_scene = TOWN_SCENE
+		"City":
+			packed_scene = CITY_SCENE
+		_:
+			packed_scene = VILLAGE_SCENE
 	var settlement := packed_scene.instantiate() as Settlement
 	settlement.name = settlement_name.replace(" ", "")
 	settlement.display_name = settlement_name
 	settlement.settlement_type = kind
-	settlement.building_limit = building_capacity
 	settlement.population = starting_population
+	settlement.location_features = features
 	settlement.position = settlement_position
 	settlement.state_changed.connect(_refresh_interface)
 	settlements[settlement_name] = settlement
@@ -152,11 +162,11 @@ func _create_interface() -> void:
 	_add_text(content, "SETTLEMENTS & SUPPLY", 20)
 	_add_text(content, "Three Christian settlements • independent inventories", 13)
 	_add_separator(content)
-	_add_settlement_controls(content, "Mountain Village", true, false)
+	_add_settlement_controls(content, "Mountain Village")
 	_add_separator(content)
-	_add_settlement_controls(content, "Ironworks Town", false, false)
+	_add_settlement_controls(content, "Ironworks Town")
 	_add_separator(content)
-	_add_settlement_controls(content, "River Village", false, true)
+	_add_settlement_controls(content, "River Village")
 	_add_separator(content)
 	_add_text(content, "CARAVANS IN TRANSIT", 17)
 	in_transit_label = _add_text(content, "No caravans are in transit.", 12)
@@ -250,24 +260,104 @@ func _item_label(item_id: StringName) -> String:
 			return String(item_id)
 
 
-func _add_settlement_controls(parent: VBoxContainer, key: String, is_mine: bool, has_barracks: bool) -> void:
+func _add_settlement_controls(parent: VBoxContainer, key: String) -> void:
 	var settlement: Settlement = settlements[key]
 	_add_text(parent, key.to_upper() + "  •  " + settlement.settlement_type.to_upper(), 16)
+	_add_text(parent, "Building slots: %d • Features: %s" % [
+		settlement.building_limit,
+		"iron veins" if settlement.location_features.has(&"iron_veins") else "none",
+	], 12)
+	_add_text(parent, "Construction: %d workers • %.0f sec" % [
+		settlement.construction_workers_required,
+		settlement.construction_duration_seconds,
+	], 12)
 	var state_label := _add_text(parent, "", 13)
 	settlement_labels[key] = state_label
 	_add_button(parent, "Raise militia (5 population)", _raise_militia.bind(settlement))
-	if is_mine:
-		_add_button(parent, "Assign 1 miner", _assign_miner)
-		_add_button(parent, "Return 1 miner to population", _return_miner)
-	if has_barracks:
-		soldier_training_label = _add_text(parent, "", 13)
-		_add_button(parent, "Train 1 soldier (1 militia + 1 kit)", _train_soldier)
-	if key == "Ironworks Town":
-		_add_text(parent, "Two building slots: Smelter + Blacksmithy", 12)
-	else:
-		var building_name := "Iron Mine" if is_mine else "Barracks"
-		_add_text(parent, building_name + " • capacity %d" % settlement.building_limit, 12)
+	_add_building_slots(parent, settlement)
+	if settlement.location_features.has(&"iron_veins"):
+		var mine_label := _add_text(parent, "Mine: not built", 12)
+		var assign_button := Button.new()
+		assign_button.text = "Assign 1 miner"
+		assign_button.pressed.connect(_assign_miner.bind(settlement))
+		parent.add_child(assign_button)
+		var return_button := Button.new()
+		return_button.text = "Return 1 miner to population"
+		return_button.pressed.connect(_return_miner.bind(settlement))
+		parent.add_child(return_button)
+		production_controls[key] = {
+			"assign_miner": assign_button,
+			"return_miner": return_button,
+			"mine_label": mine_label,
+		}
+	var training_label := _add_text(parent, "Barracks: not built • soldiers: %d" % settlement.soldiers, 12)
+	var train_button := Button.new()
+	train_button.text = "Train 1 soldier (1 militia + 1 kit)"
+	train_button.pressed.connect(_train_soldier.bind(settlement))
+	parent.add_child(train_button)
+	production_controls[key] = production_controls.get(key, {})
+	var controls: Dictionary = production_controls[key]
+	controls["training_label"] = training_label
+	controls["train_soldier"] = train_button
+	production_controls[key] = controls
 	_add_caravan_controls(parent, settlement)
+
+
+func _add_building_slots(parent: VBoxContainer, settlement: Settlement) -> void:
+	var slot_controls: Array[Dictionary] = []
+	for slot_index in range(settlement.building_limit):
+		var row := VBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		parent.add_child(row)
+		var slot_label := _add_text(row, "Slot %d: Empty" % (slot_index + 1), 12)
+		var controls_row := HBoxContainer.new()
+		controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(controls_row)
+		var options := OptionButton.new()
+		options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var building_types: Array[StringName] = []
+		for building_type in BUILDING_SCENES:
+			if not settlement.can_build(building_type):
+				continue
+			building_types.append(building_type)
+			options.add_item(BUILDING_LABELS[building_type])
+		controls_row.add_child(options)
+		var construct_button := Button.new()
+		construct_button.text = "Construct"
+		construct_button.pressed.connect(
+			_start_building_construction.bind(settlement, slot_index, options, building_types)
+		)
+		controls_row.add_child(construct_button)
+		slot_controls.append({
+			"label": slot_label,
+			"options": options,
+			"types": building_types,
+			"button": construct_button,
+		})
+	construction_controls[settlement.display_name] = slot_controls
+
+
+func _start_building_construction(
+	settlement: Settlement,
+	slot_index: int,
+	options: OptionButton,
+	building_types: Array[StringName]
+) -> void:
+	if building_types.is_empty():
+		status_label.text = "%s has no compatible building types." % settlement.display_name
+		return
+	var building_type := building_types[options.selected]
+	if settlement.begin_building_construction(
+		slot_index,
+		building_type,
+		BUILDING_SCENES[building_type]
+	):
+		status_label.text = "%s began construction of %s." % [
+			settlement.display_name,
+			BUILDING_LABELS[building_type],
+		]
+	else:
+		status_label.text = "Construction needs an empty slot and %d available workers." % settlement.construction_workers_required
 
 
 func _raise_militia(settlement: Settlement) -> void:
@@ -277,22 +367,29 @@ func _raise_militia(settlement: Settlement) -> void:
 		status_label.text = "%s needs 5 available population to raise militia." % settlement.display_name
 
 
-func _assign_miner() -> void:
-	if settlements["Mountain Village"].recruit_miner():
+func _assign_miner(settlement: Settlement) -> void:
+	if settlement.find_building(&"iron_mine") == null:
+		status_label.text = "Build an Iron Mine before assigning miners."
+	elif settlement.recruit_miner():
 		status_label.text = "One villager joined the mine crew."
 	else:
-		status_label.text = "The Mountain Village has no available population to assign."
+		status_label.text = "%s has no available population to assign." % settlement.display_name
 
 
-func _return_miner() -> void:
-	if settlements["Mountain Village"].return_miner():
-		status_label.text = "One miner returned to the Mountain Village population."
+func _return_miner(settlement: Settlement) -> void:
+	if settlement.find_building(&"iron_mine") == null:
+		status_label.text = "There is no Iron Mine to return miners from."
+	elif settlement.return_miner():
+		status_label.text = "One miner returned to %s's population." % settlement.display_name
 	else:
-		status_label.text = "There are no miners to return."
+		status_label.text = "There are no miners at %s." % settlement.display_name
 
 
-func _train_soldier() -> void:
-	if barracks.start_soldier_training():
+func _train_soldier(settlement: Settlement) -> void:
+	var barracks := settlement.find_building(&"barracks") as Barracks
+	if barracks == null:
+		status_label.text = "Build a Barracks before training soldiers."
+	elif barracks.start_soldier_training():
 		status_label.text = "Militia began soldier training; one iron kit is committed."
 	else:
 		status_label.text = "Soldier training needs available militia, one iron kit, and an idle barracks."
@@ -304,6 +401,45 @@ func _refresh_interface() -> void:
 	for key in settlement_labels:
 		var settlement: Settlement = settlements[key]
 		settlement_labels[key].text = _settlement_summary(settlement)
+		var slot_controls: Array = construction_controls[key]
+		for slot_index in range(slot_controls.size()):
+			var slot_control: Dictionary = slot_controls[slot_index]
+			var slot_label: Label = slot_control["label"]
+			var options: OptionButton = slot_control["options"]
+			var construct_button: Button = slot_control["button"]
+			var slot: Dictionary = settlement.building_slots[slot_index]
+			var is_empty: bool = slot["building"] == null and slot["project"] == null
+			slot_label.text = "Slot %d: %s" % [
+				slot_index + 1,
+				settlement.construction_status(slot_index),
+			]
+			options.disabled = not is_empty
+			construct_button.disabled = (
+				not is_empty
+				or settlement.available_population() < settlement.construction_workers_required
+				or options.item_count == 0
+			)
+		var controls: Dictionary = production_controls.get(key, {})
+		if controls.has("mine_label"):
+			var mine_label: Label = controls["mine_label"]
+			var mine := settlement.find_building(&"iron_mine") as IronMine
+			mine_label.text = "Mine: %d miners" % settlement.miners if mine != null else "Mine: not built"
+			(controls["assign_miner"] as Button).disabled = (
+				mine == null or settlement.available_population() <= 0
+			)
+			(controls["return_miner"] as Button).disabled = mine == null or settlement.miners <= 0
+		var barracks := settlement.find_building(&"barracks") as Barracks
+		var training_label: Label = controls["training_label"]
+		var train_button: Button = controls["train_soldier"]
+		if barracks == null:
+			training_label.text = "Barracks: not built • soldiers: %d" % settlement.soldiers
+			train_button.disabled = true
+		elif barracks.training_time_left > 0.0:
+			training_label.text = "Soldier training: %.1f sec remaining" % barracks.training_time_left
+			train_button.disabled = true
+		else:
+			training_label.text = "Soldier training idle • militia: %d" % settlement.militia
+			train_button.disabled = settlement.militia < 1 or not settlement.has_items({&"iron_kit": 1})
 	for key in caravan_controls:
 		var controls: Dictionary = caravan_controls[key]
 		var settlement: Settlement = settlements[key]
@@ -324,16 +460,13 @@ func _refresh_interface() -> void:
 		if transit_statuses.is_empty()
 		else "\n".join(transit_statuses)
 	)
-	if soldier_training_label != null:
-		if barracks.training_time_left > 0.0:
-			soldier_training_label.text = "Soldier training: %.1f sec remaining" % barracks.training_time_left
-		else:
-			soldier_training_label.text = "Soldier training idle • militia: %d" % settlements["River Village"].militia
 
 
 func _settlement_summary(settlement: Settlement) -> String:
-	return "Population %d  •  Miners %d  •  Militia %d  •  Soldiers %d\nOre %d  •  Ingots %d  •  Kits %d" % [
+	return "Population %d (%d available, %d building) • Miners %d • Militia %d • Soldiers %d\nOre %d • Ingots %d • Kits %d" % [
 		settlement.population,
+		settlement.available_population(),
+		settlement.reserved_construction_workers,
 		settlement.miners,
 		settlement.militia,
 		settlement.soldiers,

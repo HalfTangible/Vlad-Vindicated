@@ -13,6 +13,6 @@ script = ExtResource("1_script")
 display_name = "Blacksmithy"
 
 [node name="Structure" type="MeshInstance3D" parent="."]
-position = Vector3(4, 1, 2.5)
+position = Vector3(0, 1, 0)
 mesh = SubResource("BoxMesh_smithy")
 material_override = SubResource("Material_smithy")

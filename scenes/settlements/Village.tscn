@@ -5,5 +5,4 @@
 [node name="Village" instance=ExtResource("1_base")]
 display_name = "Village"
 settlement_type = "Village"
-building_limit = 1
 population = 35
